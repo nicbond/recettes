@@ -16,6 +16,16 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Entity(repositoryClass: AddressRepository::class)]
 class Address
 {
+    /**
+     * "Default" keeps the registration validated, the other groups are the ones
+     * used by the API operations (see the Consumer resource).
+     */
+    private const VALIDATION_GROUPS = [
+        'Default',
+        'consumer:write',
+        'consumer:profile:write',
+    ];
+
     #[ORM\Id]
     #[ORM\Column(type: UuidType::NAME, unique: true)]
     #[ORM\GeneratedValue(strategy: 'CUSTOM')]
@@ -25,8 +35,8 @@ class Address
 
     #[ORM\Column(length: 50)]
     #[SerializedName('street')]
-    #[Assert\NotBlank]
-    #[Assert\Length(max: 50)]
+    #[Assert\NotBlank(groups: self::VALIDATION_GROUPS)]
+    #[Assert\Length(max: 50, groups: self::VALIDATION_GROUPS)]
     #[Groups([
         'consumer:write',
         'consumer:profile:read',
@@ -42,7 +52,7 @@ class Address
 
     #[ORM\Column(length: 50, nullable: true)]
     #[SerializedName('complement')]
-    #[Assert\Length(max: 50)]
+    #[Assert\Length(max: 50, groups: self::VALIDATION_GROUPS)]
     #[Groups([
         'consumer:write',
         'consumer:profile:read',
@@ -52,12 +62,12 @@ class Address
 
     #[ORM\Column(length: 5)]
     #[SerializedName('postalCode')]
-    #[Assert\NotBlank]
+    #[Assert\NotBlank(groups: self::VALIDATION_GROUPS)]
     #[Assert\Regex(
         pattern: '/^\d{5}$/',
-        message: 'form.postal_code.invalid',
+        message: 'form.address.postal_code.invalid',
+        groups: self::VALIDATION_GROUPS,
     )]
-    #[Assert\Length(max: 5)]
     #[Groups([
         'consumer:write',
         'consumer:profile:read',
@@ -73,8 +83,8 @@ class Address
 
     #[ORM\Column(length: 40)]
     #[SerializedName('city')]
-    #[Assert\NotBlank]
-    #[Assert\Length(max: 40)]
+    #[Assert\NotBlank(groups: self::VALIDATION_GROUPS)]
+    #[Assert\Length(max: 40, groups: self::VALIDATION_GROUPS)]
     #[Groups([
         'consumer:write',
         'consumer:profile:read',
@@ -90,8 +100,8 @@ class Address
 
     #[ORM\Column(length: 2)]
     #[SerializedName('countryCode')]
-    #[Assert\NotBlank]
-    #[Assert\Country]
+    #[Assert\NotBlank(groups: self::VALIDATION_GROUPS)]
+    #[Assert\Country(groups: self::VALIDATION_GROUPS)]
     #[Groups([
         'consumer:write',
         'consumer:profile:read',
@@ -107,10 +117,10 @@ class Address
 
     #[ORM\Column(length: 10, nullable: true)]
     #[SerializedName('phoneNumber')]
-    #[Assert\Length(max: 10)]
     #[Assert\Regex(
         pattern: '/^0[1-9](?:\d{2}){4}$/',
         message: 'form.phone_number.invalid',
+        groups: self::VALIDATION_GROUPS,
     )]
     #[Groups([
         'consumer:write',
@@ -121,6 +131,7 @@ class Address
 
     #[ORM\Column(length: 255, nullable: true)]
     #[SerializedName('extraInformation')]
+    #[Assert\Length(max: 255, groups: self::VALIDATION_GROUPS)]
     #[Groups([
         'consumer:write',
         'consumer:profile:read',

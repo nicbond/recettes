@@ -18,6 +18,19 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Entity(repositoryClass: IdentityRepository::class)]
 class Identity
 {
+    /**
+     * "Default" keeps the registration validated, the other groups are the ones
+     * used by the API operations (see the Consumer resource).
+     */
+    private const VALIDATION_GROUPS = [
+        'Default',
+        'consumer:write',
+        'consumer:profile:write',
+    ];
+
+    /** Letters of any alphabet (accents included), then letters, apostrophes, spaces and hyphens. */
+    private const NAME_PATTERN = '/^\p{L}[\p{L}\'’ -]*$/u';
+
     #[ORM\Id]
     #[ORM\Column(type: UuidType::NAME, unique: true)]
     #[ORM\GeneratedValue(strategy: 'CUSTOM')]
@@ -36,10 +49,15 @@ class Identity
 
     #[ORM\Column(length: 25)]
     #[SerializedName('firstname')]
-    #[Assert\Length(max: 25)]
+    #[Assert\NotBlank(groups: self::VALIDATION_GROUPS)]
+    #[Assert\Length(
+        max: 25,
+        groups: self::VALIDATION_GROUPS,
+    )]
     #[Assert\Regex(
-        pattern: '/^[a-zA-Z-ëêéèâàäôïîç ]*$/',
-        message: 'Numbers or special characters are not allowed'
+        pattern: self::NAME_PATTERN,
+        message: 'form.firstname.invalid',
+        groups: self::VALIDATION_GROUPS,
     )]
     #[Groups([
         'consumer:write',
@@ -49,7 +67,6 @@ class Identity
     #[ApiProperty(
         openapiContext: [
             'type' => 'string',
-            'format' => 'string',
             'example' => 'James',
         ],
     )]
@@ -57,10 +74,15 @@ class Identity
 
     #[ORM\Column(length: 25)]
     #[SerializedName('lastname')]
-    #[Assert\Length(max: 25)]
+    #[Assert\NotBlank(groups: self::VALIDATION_GROUPS)]
+    #[Assert\Length(
+        max: 25,
+        groups: self::VALIDATION_GROUPS,
+    )]
     #[Assert\Regex(
-        pattern: '/^[a-zA-Z-ëêéèâàäôïîç ]*$/',
-        message: 'Numbers or special characters are not allowed'
+        pattern: self::NAME_PATTERN,
+        message: 'form.lastname.invalid',
+        groups: self::VALIDATION_GROUPS,
     )]
     #[Groups([
         'consumer:write',
@@ -70,7 +92,6 @@ class Identity
     #[ApiProperty(
         openapiContext: [
             'type' => 'string',
-            'format' => 'string',
             'example' => 'Bond',
         ],
     )]
@@ -78,7 +99,15 @@ class Identity
 
     #[ORM\Column(type: 'date_immutable', nullable: true)]
     #[SerializedName('birthdate')]
-    #[Assert\GreaterThan('1900-01-01')]
+    #[Assert\GreaterThan(
+        '1900-01-01',
+        groups: self::VALIDATION_GROUPS,
+    )]
+    #[Assert\LessThanOrEqual(
+        'today',
+        message: 'form.birthdate.future',
+        groups: self::VALIDATION_GROUPS,
+    )]
     #[Groups([
         'consumer:write',
         'consumer:profile:read',
@@ -96,13 +125,13 @@ class Identity
 
     #[ORM\OneToOne(
         targetEntity: Consumer::class,
-        inversedBy: 'identity'
+        inversedBy: 'identity',
     )]
     #[ORM\JoinColumn(
         name: 'consumer_id',
         referencedColumnName: 'id',
         nullable: false,
-        unique: true
+        unique: true,
     )]
     private ?Consumer $consumer = null;
 

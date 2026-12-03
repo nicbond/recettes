@@ -30,7 +30,7 @@ final readonly class MeOpenApiFactory implements OpenApiFactoryInterface
                 operationId: 'api_me_get',
                 tags: ['Consumer'],
                 responses: [
-                    '200' => new Response(description: 'Authenticated consumer, with their identity'),
+                    '200' => new Response(description: 'Authenticated consumer without identity and address'),
                     '401' => new Response(description: 'JWT missing, invalid, or expired'),
                     '403' => new Response(description: 'Required role missing'),
                 ],

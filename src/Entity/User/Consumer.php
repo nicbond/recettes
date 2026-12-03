@@ -22,26 +22,25 @@ use Symfony\Component\Validator\Constraints as Assert;
     operations: [
         new Post(
             security: "is_granted('PUBLIC_ACCESS')",
+            denormalizationContext: ['groups' => ['consumer:write', 'consumer:password:write']],
+            validationContext: ['groups' => ['Default', 'consumer:password:write']],
             processor: ConsumerRegistrationProcessor::class,
             normalizationContext: ['groups' => ['consumer:read']],
-            denormalizationContext: ['groups' => ['consumer:write', 'consumer:password:write']],
         ),
+
         new Get(
             security: "is_granted('".ConsumerVoter::VIEW."', object)",
             normalizationContext: ['groups' => ['consumer:read']],
         ),
         new Patch(
-            security: "is_granted('".ConsumerVoter::EDIT."', object)",
-            normalizationContext: ['groups' => ['consumer:read']],
-            denormalizationContext: ['groups' => ['consumer:write']],
-        ),
-        new Patch(
             uriTemplate: '/consumers/{id}/password',
             security: "is_granted('".ConsumerVoter::EDIT."', object)",
-            normalizationContext: ['groups' => ['consumer:read']],
             denormalizationContext: ['groups' => ['consumer:password:write']],
+            validationContext: ['groups' => ['consumer:password:write']],
             processor: ConsumerPasswordChangeProcessor::class,
+            normalizationContext: ['groups' => ['consumer:read']],
         ),
+
         new Get(
             uriTemplate: '/me/profile',
             name: 'api_me_profile',
@@ -53,12 +52,12 @@ use Symfony\Component\Validator\Constraints as Assert;
             uriTemplate: '/me/profile',
             name: 'api_me_profile_update',
             security: "is_granted('ROLE_CONSUMER')",
-            provider: ConsumerProfileProvider::class,
             read: true,
+            provider: ConsumerProfileProvider::class,
+            denormalizationContext: ['groups' => ['consumer:profile:write']],
+            validationContext: ['groups' => ['Default', 'consumer:profile:write']],
             processor: PersistProcessor::class,
             normalizationContext: ['groups' => ['consumer:profile:read']],
-            denormalizationContext: ['groups' => ['consumer:profile:write']],
-            validationContext: ['groups' => ['consumer:profile:write']],
         ),
     ],
 )]

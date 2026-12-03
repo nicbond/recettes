@@ -1,17 +1,18 @@
 form:
   email:
-    required: "Please enter an email address."
+    required: "The email address is required."
     invalid: "The email address is invalid."
     already_used: "This email address is already in use."
   password:
-    required: "Please enter a password."
-    valid: "The password must contain at least one uppercase letter, one lowercase letter, one number and one special character."
+    required: "The password is required."
+    valid: "The password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character. Accented letters and spaces are not allowed."
     length_min: "The password must contain at least {{ limit }} characters."
+    length_max: "The password cannot exceed {{ limit }} characters."
   phone_number:
-    invalid: "Please enter a valid French phone number (ex: 0612345678)."
+    invalid: "Please enter a valid French phone number (e.g. 0612345678)."
   identity:
-    required: "Please enter an identity, this is required."
+    required: "Identity is required."
   address:
-    required: "Please enter an address, this is required."  
-    postal_code:   
-      invalid: "Please enter a valid postal code"      
+    required: "Address is required."
+    postal_code:
+      invalid: "The postal code must contain exactly 5 digits."

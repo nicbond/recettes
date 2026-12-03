@@ -56,7 +56,22 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, TwoFact
      */
     #[ORM\Column]
     #[Groups(['consumer:password:write'])]
-    #[Assert\NotBlank(message: 'Le mot de passe est obligatoire et ne peut pas être vide.', groups: ['consumer:password:write'])]
+    #[Assert\NotBlank(
+        message: 'form.password.required',
+        groups: ['consumer:password:write']
+    )]
+    #[Assert\Length(
+        min: 12,
+        max: 64,
+        minMessage: 'form.password.length_min',
+        maxMessage: 'form.password.length_max',
+        groups: ['consumer:password:write']
+    )]
+    #[Assert\Regex(
+        pattern: '/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z\d])[\x21-\x7E]+\z/',
+        message: 'form.password.valid',
+        groups: ['consumer:password:write']
+    )]
     private ?string $password = null;
 
     #[Gedmo\Timestampable(on: 'create')]
