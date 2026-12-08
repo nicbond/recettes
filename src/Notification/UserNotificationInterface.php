@@ -12,4 +12,9 @@ interface UserNotificationInterface
      * @param array<string, mixed> $context
      */
     public function sendToUser(User $user, string $subject, string $template, array $context = []): void;
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    public function sendToUserAtNewEmailAddress(User $user, string $newEmailAddress, string $subject, string $template, array $context = []): void;
 }

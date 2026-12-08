@@ -1,13 +1,21 @@
 form:
   email:
     required: "The email address is required."
-    invalid: "The email address is invalid."
+    invalid: "The entered email address is invalid."
     already_used: "This email address is already in use."
+    length_max: "The email address cannot exceed {{ limit }} characters."
   password:
     required: "The password is required."
+    invalid: "The current password is incorrect."
     valid: "The password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character. Accented letters and spaces are not allowed."
     length_min: "The password must contain at least {{ limit }} characters."
     length_max: "The password cannot exceed {{ limit }} characters."
+  firstname:
+    invalid: "The first name contains unauthorized characters."
+  lastname:
+    invalid: "The last name contains unauthorized characters."
+  birthdate:
+    future: "The date of birth cannot be in the future."
   phone_number:
     invalid: "Please enter a valid French phone number (e.g. 0612345678)."
   identity:

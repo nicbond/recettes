@@ -19,11 +19,12 @@ This personal project was created to experiment with modern Symfony best practic
 * Authentication (login, registration) with role-based access control
 * Email verification on registration via signed URL (symfonycasts/verify-email-bundle)
 * Password reset via secure token with expiration (symfonycasts/reset-password-bundle)
-* Asynchronous email delivery via Symfony Messenger (contact, account verification, password reset)
+* Consumer email change with current password verification and confirmation via signed URL
+* Secure email change requests with token hashing, expiration and pending email address validation
+* Asynchronous email delivery via Symfony Messenger (contact, account verification, password reset, email change confirmation)
 * Password visibility toggle on all password fields
 * Google Authenticator two-factor authentication (2FA) via scheb/2fa-bundle
 * Granular permissions with PHP enums, Symfony Security Voters, and administrator permission management
-
 
 ## Tech Stack
 
@@ -42,13 +43,13 @@ This personal project was created to experiment with modern Symfony best practic
 * symfonycasts/reset-password-bundle
 * scheb/2fa-bundle + scheb/2fa-google-authenticator
 * Custom Security Voters & PHP Enums for granular permissions
+* Symfony Messenger for asynchronous processing
 * PHPUnit
 * PHPStan
 * PHP-CS-Fixer
 * Twig CS Fixer
 * GrumPHP
 * Mailpit
-
 
 > See [TECHNICAL.md](TECHNICAL.md) for a detailed description of the architecture and implementation choices.
 
@@ -106,6 +107,13 @@ php bin/console doctrine:migrations:migrate
 php bin/console doctrine:fixtures:load
 ```
 
+### Run Messenger workers
+
+```bash
+php bin/console messenger:consume async
+php bin/console messenger:consume async-user-email-change
+```
+
 ## Testing
 
 ```bash
@@ -144,7 +152,7 @@ vendor/bin/grumphp run
 Mailpit captures outgoing emails locally without sending them to real recipients.
 
 * SMTP: `localhost:1025`
-* Web interface: http://localhost:8025/
+* Web interface: [http://localhost:8025/](http://localhost:8025/)
 
 ### Manual installation (macOS)
 

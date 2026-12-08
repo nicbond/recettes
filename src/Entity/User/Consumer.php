@@ -7,10 +7,12 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
+use App\DTO\User\ConsumerEmailChangeDTO;
 use App\Entity\User\Address\Address;
 use App\Provider\User\ConsumerProfileProvider;
 use App\Repository\User\ConsumerRepository;
 use App\Security\Voter\ConsumerVoter;
+use App\State\User\ConsumerEmailChangeProcessor;
 use App\State\User\ConsumerPasswordChangeProcessor;
 use App\State\User\ConsumerRegistrationProcessor;
 use Doctrine\ORM\Mapping as ORM;
@@ -27,7 +29,6 @@ use Symfony\Component\Validator\Constraints as Assert;
             processor: ConsumerRegistrationProcessor::class,
             normalizationContext: ['groups' => ['consumer:read']],
         ),
-
         new Get(
             security: "is_granted('".ConsumerVoter::VIEW."', object)",
             normalizationContext: ['groups' => ['consumer:read']],
@@ -40,7 +41,6 @@ use Symfony\Component\Validator\Constraints as Assert;
             processor: ConsumerPasswordChangeProcessor::class,
             normalizationContext: ['groups' => ['consumer:read']],
         ),
-
         new Get(
             uriTemplate: '/me/profile',
             name: 'api_me_profile',
@@ -58,6 +58,19 @@ use Symfony\Component\Validator\Constraints as Assert;
             validationContext: ['groups' => ['Default', 'consumer:profile:write']],
             processor: PersistProcessor::class,
             normalizationContext: ['groups' => ['consumer:profile:read']],
+        ),
+        new Patch(
+            uriTemplate: '/me/email',
+            name: 'api_me_email_change',
+            status: 204,
+            security: "is_granted('ROLE_CONSUMER')",
+            read: true,
+            provider: ConsumerProfileProvider::class,
+            input: ConsumerEmailChangeDTO::class,
+            denormalizationContext: ['groups' => ['consumer:email:change']],
+            validationContext: ['groups' => ['consumer:email:change']],
+            processor: ConsumerEmailChangeProcessor::class,
+            output: false,
         ),
     ],
 )]

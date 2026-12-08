@@ -44,7 +44,33 @@ readonly class EmailNotification implements ContactNotificationInterface, UserNo
         $emailAddress = $user->getEmail();
 
         if (null === $emailAddress || '' === $emailAddress) {
-            throw new LogicException(sprintf('Impossible d\'envoyer un e-mail à l\'utilisateur #%d car son adresse email est manquante.', $user->getId() ?? 0));
+            throw new LogicException(sprintf('Unable to send an email to user #%d because the email address is missing.', $user->getId() ?? 0));
+        }
+
+        $this->mailer->send(
+            (new TemplatedEmail())
+                ->to($emailAddress)
+                ->from('noreply@recettes.fr')
+                ->subject($subject)
+                ->htmlTemplate($template)
+                ->context(array_merge(['user' => $user], $context))
+        );
+    }
+
+    /**
+     * @throws TransportExceptionInterface
+     */
+    public function sendToUserAtNewEmailAddress(
+        User $user,
+        string $newEmailAddress,
+        string $subject,
+        string $template,
+        array $context = [],
+    ): void {
+        $emailAddress = trim($newEmailAddress);
+
+        if ('' === $emailAddress) {
+            throw new LogicException(sprintf('Unable to send an email to user #%d because the new email address is missing.', $user->getId() ?? 0));
         }
 
         $this->mailer->send(

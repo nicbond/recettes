@@ -1,0 +1,29 @@
+<h1>Confirmation de votre nouvelle adresse e-mail !</h1>
+
+<p>
+    Une demande de changement d'adresse e-mail a été effectuée pour votre compte.
+</p>
+
+<ul>
+    <li>Adresse e-mail actuelle : {{ user.email }}</li>
+    <li>Nouvelle adresse e-mail : {{ user.pendingEmail }}</li>
+</ul>
+
+<p>
+    Cliquez sur le bouton ci-dessous pour confirmer votre nouvelle adresse :
+</p>
+
+<p>
+    <a href="{{ signedUrl }}" style="display: inline-block; padding: 10px 20px; background-color: #0d6efd; color: #ffffff; text-decoration: none; border-radius: 5px; font-weight: bold;">
+        Confirmer ma nouvelle adresse e-mail
+    </a>
+</p>
+
+<p>
+    Ce lien est valable pendant 24 heures.
+</p>
+
+<p>
+    Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.
+    Votre adresse actuelle restera inchangée.
+</p>

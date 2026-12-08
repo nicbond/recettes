@@ -3,8 +3,10 @@ form:
     required: "L'adresse e-mail est obligatoire."
     invalid: "L'adresse e-mail saisie n'est pas valide."
     already_used: "Cette adresse e-mail est déjà utilisée."
+    length_max: "L'adresse e-mail ne peut pas dépasser {{ limit }} caractères."
   password:
     required: "Le mot de passe est obligatoire."
+    invalid: "Le mot de passe actuel est incorrect."
     valid: "Le mot de passe doit contenir au moins une majuscule, une minuscule, un chiffre et un caractère spécial. Les lettres accentuées et les espaces ne sont pas autorisés."
     length_min: "Le mot de passe doit contenir au moins {{ limit }} caractères."
     length_max: "Le mot de passe ne peut pas dépasser {{ limit }} caractères."

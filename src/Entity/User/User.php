@@ -92,6 +92,23 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, TwoFact
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $confirmationToken = null;
 
+    #[ORM\Column(length: 180, nullable: true, unique: true)]
+    #[Assert\NotBlank(
+        message: 'form.email.required',
+        groups: ['consumer:email:change']
+    )]
+    #[Assert\Email(
+        message: 'form.email.invalid',
+        groups: ['consumer:email:change']
+    )]
+    private ?string $pendingEmail = null;
+
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $emailChangeTokenHash = null;
+
+    #[ORM\Column(name: 'email_change_requested_at', type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $emailChangeRequestedAt = null;
+
     #[ORM\Column(name: 'last_login_at', type: 'datetime', nullable: true)]
     private ?\DateTimeInterface $lastLoginAt = null;
 
@@ -300,5 +317,41 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, TwoFact
     public function setIsActive(bool $isActive): void
     {
         $this->isActive = $isActive;
+    }
+
+    public function getPendingEmail(): ?string
+    {
+        return $this->pendingEmail;
+    }
+
+    public function setPendingEmail(?string $pendingEmail): static
+    {
+        $this->pendingEmail = $pendingEmail;
+
+        return $this;
+    }
+
+    public function getEmailChangeTokenHash(): ?string
+    {
+        return $this->emailChangeTokenHash;
+    }
+
+    public function setEmailChangeTokenHash(?string $emailChangeTokenHash): static
+    {
+        $this->emailChangeTokenHash = $emailChangeTokenHash;
+
+        return $this;
+    }
+
+    public function getEmailChangeRequestedAt(): ?\DateTimeImmutable
+    {
+        return $this->emailChangeRequestedAt;
+    }
+
+    public function setEmailChangeRequestedAt(?\DateTimeImmutable $emailChangeRequestedAt): static
+    {
+        $this->emailChangeRequestedAt = $emailChangeRequestedAt;
+
+        return $this;
     }
 }
