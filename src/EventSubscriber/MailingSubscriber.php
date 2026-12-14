@@ -9,13 +9,17 @@ use App\Event\ContactRequestEvent;
 use App\Event\UserEmailChangeRequestEvent;
 use App\Event\UserResetPasswordRequestEvent;
 use App\Event\UserVerifyRequestEvent;
+use App\Message\User\UserEmailChangeNotificationMessage;
 use App\Notification\NotificationFactory;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 readonly class MailingSubscriber implements EventSubscriberInterface
 {
-    public function __construct(private NotificationFactory $notificationFactory)
-    {
+    public function __construct(
+        private NotificationFactory $notificationFactory,
+        private MessageBusInterface $messageBus,
+    ) {
     }
 
     public static function getSubscribedEvents(): array
@@ -58,22 +62,43 @@ readonly class MailingSubscriber implements EventSubscriberInterface
 
     public function onUserEmailChangeRequestEvent(UserEmailChangeRequestEvent $event): void
     {
+        $user = $event->user;
+        $currentEmail = $user->getEmail();
+
+        if (null === $currentEmail || '' === $currentEmail) {
+            throw new \LogicException(sprintf('Unable to dispatch an email change notification for user "%s" because the current email address is missing.', $user->getId()?->toRfc4122() ?? 'unknown'));
+        }
+
+        // Send the confirmation email to the new address.
         $this->notificationFactory
             ->createForUser()
             ->sendToUserAtNewEmailAddress(
-                $event->user,
+                $user,
                 $event->newEmailAddress,
                 'Confirmation de votre changement d’adresse e-mail',
                 'emails/user/user_email_change_confirmation.html.twig',
                 ['signedUrl' => $event->getSignatureUrl()]
             );
+
+        // Dispatch the security notification to the current email address.
+        $this->messageBus->dispatch(
+            new UserEmailChangeNotificationMessage(
+                (string) $user->getId(),
+                $currentEmail,
+                $event->newEmailAddress,
+            )
+        );
     }
 
     /**
      * @param array<string, mixed> $context
      */
-    private function sendUserEmail(User $user, string $subject, string $template, array $context): void
-    {
+    private function sendUserEmail(
+        User $user,
+        string $subject,
+        string $template,
+        array $context,
+    ): void {
         $this->notificationFactory
             ->createForUser()
             ->sendToUser($user, $subject, $template, $context);

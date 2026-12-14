@@ -89,6 +89,7 @@ framework:
             'App\Message\User\UserVerifyAccountMessage': async-user-account-verify
             'App\Message\User\UserResetPasswordMessage': async-user-reset-password
             'App\Message\User\UserVerifyEmailChangeMessage': async-user-email-change
+            'App\Message\User\UserEmailChangeNotificationMessage': async-user-email-change
 
             # Route your messages to the transports
             # 'App\Message\YourMessage': async

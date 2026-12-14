@@ -93,14 +93,6 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, TwoFact
     private ?string $confirmationToken = null;
 
     #[ORM\Column(length: 180, nullable: true, unique: true)]
-    #[Assert\NotBlank(
-        message: 'form.email.required',
-        groups: ['consumer:email:change']
-    )]
-    #[Assert\Email(
-        message: 'form.email.invalid',
-        groups: ['consumer:email:change']
-    )]
     private ?string $pendingEmail = null;
 
     #[ORM\Column(length: 64, nullable: true)]

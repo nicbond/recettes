@@ -82,7 +82,23 @@ MessageHandler
 Event dispatched
      └── MailingSubscriber
               ↓
-          sends email
+          Notification service
+```
+
+For email change security notifications, the subscriber dispatches a second message:
+
+```text
+UserEmailChangeRequestEvent
+     ↓
+MailingSubscriber
+     ├── Sends confirmation email to the new address
+     └── Dispatches UserEmailChangeNotificationMessage
+                   ↓
+              Messenger transport
+                   ↓
+              UserEmailChangeNotificationMessageHandler
+                   ↓
+              Sends security notification to the original email address
 ```
 
 ---
@@ -205,7 +221,7 @@ new Patch(
     processor: PersistProcessor::class,
     normalizationContext: ['groups' => ['consumer:profile:read']],
     denormalizationContext: ['groups' => ['consumer:profile:write']],
-    validationContext: ['groups' => ['consumer:profile:write']],
+    validationContext: ['groups' => ['Default', 'consumer:profile:write']],
 ),
 ```
 
@@ -249,7 +265,7 @@ Retrieve existing Consumer
 
 The standard `PersistProcessor` remains responsible for persistence. No custom processor is required for this operation.
 
-The validation context is restricted to `consumer:profile:write` so that unrelated constraints, such as the general User email validation constraints, are not applied during a profile-only update.
+The validation context combines `Default` with `consumer:profile:write`, so that the `NotNull` constraints on identity and address, and the constraints declared on `Identity` and `Address`, are all enforced during a profile update.
 
 ### Design Principles
 
@@ -258,7 +274,7 @@ The validation context is restricted to `consumer:profile:write` so that unrelat
 * Retrieve the authenticated Consumer through a dedicated provider.
 * Use `read: true` when the custom provider must load the existing entity before a write operation.
 * Reuse API Platform's standard `PersistProcessor` whenever custom persistence behavior is unnecessary.
-* Keep profile validation isolated through dedicated validation groups.
+* Combine `Default` with `consumer:profile:write` to enforce base and profile-specific validation constraints.
 
 ---
 
@@ -372,11 +388,11 @@ The repository checks both:
 * Existing email addresses.
 * Email addresses already pending confirmation.
 
-This prevents two users from requesting the same new address simultaneously.
+The unique index on `pending_email` prevents two accounts from holding the same pending email address.
 
-A unique database index is also applied to `pending_email`.
+If the requested address becomes the active email address of another account between the initial request and its confirmation, availability is checked again when the confirmation is processed.
 
-The database constraint provides an additional protection against concurrent requests that could pass the application-level availability check at the same time.
+The unique constraint on `email` provides the final safeguard against concurrent changes. If a concurrent update still causes a `UniqueConstraintViolationException`, the pending request is cleared.
 
 A unique index allows multiple `NULL` values in MySQL, so users without a pending email address do not conflict with one another.
 
@@ -429,7 +445,7 @@ ConsumerEmailChangeProcessor
                 Doctrine
                     │
                     ▼
-              MySQL
+                  MySQL
                     │
                     ▼
           Dispatch Messenger message
@@ -443,7 +459,8 @@ ConsumerEmailChangeProcessor
 * Keep the application logic inside a dedicated processor.
 * Store only the hash of the confirmation token in the database.
 * Check both current and pending email addresses for availability.
-* Use a database unique index as an additional concurrency safeguard.
+* Recheck email availability when the confirmation is processed.
+* Use database unique constraints as additional concurrency safeguards.
 * Keep pending email information out of general API responses.
 
 ---
@@ -494,16 +511,16 @@ public function isSuperAdmin(): bool
 
 The main access-control rules are:
 
-| Area               | Access                   |
-| ------------------ | ------------------------ |
-| Login              | `PUBLIC_ACCESS`          |
-| Registration       | `PUBLIC_ACCESS`          |
-| Account activation | `PUBLIC_ACCESS`          |
-| Password reset     | `PUBLIC_ACCESS`          |
-| Email change confirmation | `PUBLIC_ACCESS`    |
-| Contact            | `PUBLIC_ACCESS`          |
-| `/admin/*`         | `ROLE_ADMIN`             |
-| Application        | `IS_AUTHENTICATED_FULLY` |
+| Area                       | Access                   |
+| -------------------------- | ------------------------ |
+| Login                      | `PUBLIC_ACCESS`          |
+| Registration               | `PUBLIC_ACCESS`          |
+| Account activation         | `PUBLIC_ACCESS`          |
+| Password reset             | `PUBLIC_ACCESS`          |
+| Email change confirmation  | `PUBLIC_ACCESS`          |
+| Contact                    | `PUBLIC_ACCESS`          |
+| `/admin/*`                 | `ROLE_ADMIN`             |
+| Application                | `IS_AUTHENTICATED_FULLY` |
 
 The broad `/admin` restriction provides the first level of protection.
 
@@ -558,10 +575,7 @@ The enum also exposes all values:
 ```php
 public static function values(): array
 {
-    return array_map(
-        fn (self $p) => $p->value,
-        self::cases()
-    );
+    return array_map(fn (self $p) => $p->value, self::cases());
 }
 ```
 
@@ -703,10 +717,7 @@ The ingredient controller currently exposes the AJAX creation endpoint because i
 For operations where authorization depends on a specific entity, the controller can pass the entity to the voter:
 
 ```php
-$this->denyAccessUnlessGranted(
-    Permission::RECIPE_EDIT->value,
-    $recipe
-);
+$this->denyAccessUnlessGranted(Permission::RECIPE_EDIT->value, $recipe);
 ```
 
 This allows the voter to evolve later if authorization rules become dependent on the specific resource.
@@ -832,6 +843,7 @@ Example:
 
 ```php
 // importmap.php
+
 'bootstrap' => ['version' => '5.3.8'],
 '@hotwired/turbo' => ['version' => '7.3.0'],
 '@hotwired/stimulus' => ['version' => '3.2.2'],
@@ -1044,7 +1056,6 @@ async open() {
     this.hasChanges = false;
     this.isSaved = false;
     this.searchTarget.value = '';
-
     await this.loadRecipes();
 }
 ```
@@ -1199,7 +1210,6 @@ Before rebuilding the lists, existing instances are destroyed:
 destroySortable() {
     this.availableSortable?.destroy();
     this.chosenSortable?.destroy();
-
     this.availableSortable = null;
     this.chosenSortable = null;
 }
@@ -1247,8 +1257,7 @@ updatePositions() {
     this.chosenTarget
         .querySelectorAll('.recipe-item')
         .forEach((recipe, index) => {
-            const position =
-                recipe.querySelector('.recipe-position');
+            const position = recipe.querySelector('.recipe-position');
 
             if (position) {
                 position.textContent = index + 1;
@@ -1371,6 +1380,7 @@ and must not manually modify:
 
 ```text
 body.style.overflow
+
 body.style.paddingRight
 ```
 
@@ -1446,7 +1456,6 @@ reset() {
 
     this.hasChanges = true;
     this.isSaved = false;
-
     this.updatePositions();
 }
 ```
@@ -1463,20 +1472,16 @@ The search is performed against the recipe title already loaded in the modal:
 
 ```js
 filter() {
-    const value =
-        this.searchTarget.value.trim().toLowerCase();
+    const value = this.searchTarget.value.trim().toLowerCase();
 
-    this.availableTarget
-        .querySelectorAll('.recipe-item')
-        .forEach((recipe) => {
-            const name =
-                recipe.dataset.name.toLowerCase();
+    this.availableTarget.querySelectorAll('.recipe-item').forEach((recipe) => {
+        const name = recipe.dataset.name.toLowerCase();
 
-            recipe.classList.toggle(
-                'd-none',
-                value !== '' && !name.includes(value)
-            );
-        });
+        recipe.classList.toggle(
+            'd-none',
+            value !== '' && !name.includes(value)
+        );
+    });
 }
 ```
 
@@ -1541,7 +1546,7 @@ The save endpoint uses `PATCH` because the operation modifies the current promot
 #[Route('/promoted', name: 'promoted_save', methods: ['PATCH'])]
 public function promotedSave(Request $request): JsonResponse
 {
-    ...
+    // ...
 }
 ```
 
@@ -1679,7 +1684,6 @@ final readonly class RecipeManager
 
         foreach ($ids as $position => $id) {
             $recipe = $recipesById[$id];
-
             $recipe->setPromoted(true);
             $recipe->setPosition($position + 1);
         }
@@ -1764,7 +1768,6 @@ The existing domain methods remain the single entry point for modifying these pr
 ```php
 $recipe->isPromoted();
 $recipe->setPromoted(...);
-
 $recipe->getPosition();
 $recipe->setPosition(...);
 ```
@@ -1775,21 +1778,27 @@ The promoted recipes modal follows this rule:
 
 ```text
 Bootstrap
+
     owns the modal lifecycle
 
 Stimulus
+
     owns the client-side interaction
 
 Symfony Controller
+
     owns HTTP validation and authorization
 
 RecipeManager
+
     owns business rules
 
 RecipeRepository
+
     owns persistence queries
 
 Doctrine
+
     owns entity persistence
 ```
 
@@ -1828,6 +1837,7 @@ Account verification is handled by **symfonycasts/verify-email-bundle**.
 
 ```yaml
 # config/packages/verify_email.yaml
+
 symfonycasts_verify_email:
     lifetime: '%app.email_verification_lifetime%'
 ```
@@ -1851,50 +1861,69 @@ $signatureComponents = $this->verifyEmailHelper->generateSignature(
 
 Changing a Consumer's email address requires confirmation through a signed URL.
 
-The process is handled asynchronously using Symfony Messenger and reuses the existing email notification architecture.
+The process uses Symfony Messenger and the existing notification architecture. The confirmation email and the security notification are handled as separate operations.
 
 ### How it works
 
 1. The authenticated Consumer submits a new email address and their current password through `PATCH /api/me/email`.
 2. `ConsumerEmailChangeProcessor` verifies the current password and checks the availability of the requested address.
-3. The processor stores the pending email address, the SHA-256 hash of a generated token and the request timestamp.
-4. A `UserVerifyEmailChangeMessage` is dispatched through the dedicated Messenger transport.
-5. `UserVerifyEmailChangeMessageHandler` retrieves the User and validates that the pending request still matches the message.
+3. The processor generates a secure token and stores the pending email address, the SHA-256 token hash and the request timestamp.
+4. A `UserVerifyEmailChangeMessage` is dispatched through the `async-user-email-change` Messenger transport.
+5. `UserVerifyEmailChangeMessageHandler` retrieves the User and verifies that the pending request still matches the message and has not expired.
 6. The handler generates a signed URL using `VerifyEmailHelperInterface`.
-7. A `UserEmailChangeRequestEvent` is dispatched and handled by `MailingSubscriber`.
-8. The confirmation email is sent to the pending email address.
-9. The user follows the link and reaches the frontend confirmation route.
-10. The frontend submits the confirmation parameters to `POST /api/users/confirm-email-change`.
-11. The backend validates the signed URL, token, expiration and pending request.
-12. If valid, the new email address replaces the current email address and the pending request data is cleared.
+7. The handler dispatches `UserEmailChangeRequestEvent`.
+8. `MailingSubscriber` sends the confirmation email to the new email address.
+9. After sending the confirmation email, `MailingSubscriber` dispatches a separate `UserEmailChangeNotificationMessage` through Messenger.
+10. `UserEmailChangeNotificationMessageHandler` sends a security notification to the email address that was current when the request was made.
+11. The user follows the confirmation link and reaches the frontend confirmation route.
+12. The frontend submits the confirmation parameters to `POST /api/users/confirm-email-change`.
+13. The backend validates the signed URL, token, expiration and pending request.
+14. Email availability is checked again to account for changes that may have occurred since the initial request.
+15. The repository performs a conditional database update to ensure that the pending email, token hash and request timestamp still match the request being confirmed.
+16. If valid, the new email address replaces the current email address and the pending request data is cleared.
 
 The current email address remains unchanged until the final confirmation succeeds.
 
 ### Messenger Message
 
-The asynchronous operation uses:
+The email change workflow uses two dedicated messages.
+
+The confirmation message:
 
 ```text
 src/Message/User/UserVerifyEmailChangeMessage.php
 ```
 
-The message contains:
+It contains:
 
 * `userId` — the User identifier.
 * `newEmail` — the requested email address.
 * `token` — the generated confirmation token.
 
-The message is routed to a dedicated Messenger transport:
+The security notification message:
+
+```text
+src/Message/User/UserEmailChangeNotificationMessage.php
+```
+
+It contains:
+
+* `userId` — the User identifier.
+* `currentEmail` — the email address registered when the change was requested.
+* `newEmail` — the requested email address.
+
+Both messages are routed to the same dedicated Messenger transport:
 
 ```yaml
 'App\Message\User\UserVerifyEmailChangeMessage': async-user-email-change
+'App\Message\User\UserEmailChangeNotificationMessage': async-user-email-change
 ```
 
-This isolates email change confirmation messages from other asynchronous operations.
+The messages are processed by separate handlers. The `currentEmail` value is captured in the notification message when the change is requested. The notification handler uses this captured value rather than reading the email address from the User entity. This ensures that the security notification is sent to the original address even if the email change is confirmed before the notification message is processed.
 
 ### Message Handler
 
-The message is processed by:
+The confirmation message is processed by:
 
 ```text
 src/MessageHandler/User/UserVerifyEmailChangeMessageHandler.php
@@ -1910,31 +1939,52 @@ It checks:
 * That the request timestamp exists.
 * That the request has not expired.
 
-If the request is no longer valid, the handler does not send a confirmation email.
+If the request is no longer valid, the handler does not dispatch the confirmation event.
 
-The handler generates the signed URL using the `app_confirm_user_email_change` route and the pending email address.
+The handler generates the signed URL using the `app_confirm_user_email_change` route and the pending email address. The frontend confirmation URL is then built using the configured frontend URL.
 
-The frontend confirmation URL is then built using the configured application URL.
+The security notification message is processed independently by:
+
+```text
+src/MessageHandler/User/UserEmailChangeNotificationMessageHandler.php
+```
+
+The handler retrieves the User through `UserRepository` and sends the security notification through `NotificationFactory`.
+
+The recipient is taken from `currentEmail`, captured in the message when the change is requested, not from the email address currently stored on the User entity. This preserves the original recipient if the email address changes before the notification is processed, including when the confirmation is completed before the notification handler runs.
+
+If the User no longer exists, the handler logs a warning and returns without sending the notification.
 
 ### Email Notification
 
-The notification abstraction exposes a dedicated method:
+The notification abstraction exposes three methods through `UserNotificationInterface`.
 
-```php
-public function sendToUserAtNewEmailAddress(
-    User $user,
-    string $newEmailAddress,
-    string $subject,
-    string $template,
-    array $context = [],
-): void;
+`sendToUser()` sends an email to the User's current email address.
+
+`sendToUserAtEmailAddress()` sends an email to an explicitly provided address, independently of the email currently stored on the User entity. It is used for the security notification so the original address can be used as the recipient.
+
+`sendToUserAtNewEmailAddress()` sends the confirmation email to the requested new address and adds `newEmailAddress` to the template context.
+
+The `EmailNotification` implementation centralizes email construction and delivery. `NotificationFactory::createForUser()` exposes the `UserNotificationInterface` abstraction to the subscriber and message handler.
+
+### Mailing Subscriber
+
+The subscriber is implemented in:
+
+```text
+src/EventSubscriber/MailingSubscriber.php
 ```
 
-This method sends the confirmation email to the requested address without modifying the User's current email address.
+It listens to `UserEmailChangeRequestEvent` and has two responsibilities:
 
-The existing `sendToUser()` method remains unchanged for notifications sent to the current email address.
+* Send the confirmation email to the new email address.
+* Dispatch `UserEmailChangeNotificationMessage` through `MessageBusInterface`, including the User identifier, the current email address and the requested new email address.
 
-The `MailingSubscriber` listens to `UserEmailChangeRequestEvent` and delegates the email delivery to the notification service.
+The subscriber does not send the security notification directly. The notification is handled asynchronously by its dedicated message handler.
+
+The confirmation email is sent before the notification message is dispatched. Therefore, a failure while dispatching the notification can occur after the confirmation email has already been sent. If Messenger retries the confirmation message after such a failure, the confirmation email may be sent again.
+
+This is a consequence of the two operations not being handled as a single atomic transaction.
 
 ### Confirmation Endpoint
 
@@ -1965,7 +2015,7 @@ The final update is performed through `UserRepository`.
 
 The repository uses a conditional database update to ensure that the pending email, token hash and request timestamp still match the request being confirmed.
 
-This prevents an older confirmation link from replacing a more recent email change request.
+This conditional update is atomic: the database changes the email address only if all request values still match. It prevents an older confirmation link from replacing a more recent email change request, including when requests are processed concurrently.
 
 If the update succeeds, the repository:
 
@@ -1974,7 +2024,7 @@ If the update succeeds, the repository:
 * Clears `emailChangeTokenHash`.
 * Clears `emailChangeRequestedAt`.
 
-The operation is atomic and protects the confirmation process against stale or concurrent requests.
+If the requested address has become the active email address of another account since the initial request, the confirmation cannot proceed. The unique constraint on `email` also protects against concurrent changes that occur after the availability check. If the database rejects the update with a `UniqueConstraintViolationException`, the pending request is cleared.
 
 ### Token Storage and Expiration
 
@@ -1982,7 +2032,7 @@ The confirmation token is generated using a cryptographically secure random valu
 
 Only its SHA-256 hash is stored in the database.
 
-The original token is transmitted through the asynchronous Messenger message because it is required to generate the confirmation URL.
+The original token is transmitted through the asynchronous confirmation message because it is required to generate the signed confirmation URL.
 
 The confirmation request is limited by the configured email verification lifetime.
 
@@ -1990,37 +2040,45 @@ The token and pending email fields must never be exposed through general API ser
 
 ### Messenger Configuration
 
-The email change workflow uses a dedicated transport and failure transport:
+Both email change messages use the dedicated `async-user-email-change` transport. The transport is configured with a retry strategy and a dedicated failure transport.
 
 ```yaml
-async-user-email-change:
-    dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
-    options:
-        queue_name: async-user-email-change
-    retry_strategy:
-        max_retries: 3
-        multiplier: 2
+# config/packages/messenger.yaml
+framework:
+    messenger:
+        transports:
+            async-user-email-change:
+                dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
+                options:
+                    use_notify: true
+                    check_delayed_interval: 60000
+                    queue_name: async-user-email-change
+                retry_strategy:
+                    max_retries: 3
+                    multiplier: 2
+                failure_transport: async-user-email-change-failed
 
-async-user-email-change-failed:
-    dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
-    options:
-        queue_name: async-user-email-change-failed
+            async-user-email-change-failed: 'doctrine://default?queue_name=async-user-email-change-failed&auto_setup=0'
 ```
 
-The dedicated transport allows email change confirmation messages to be processed independently.
+Both messages share the same transport and failure transport, but each message is processed by its own handler. Their processing and retry cycles are independent; they are not isolated into separate queues.
 
-The corresponding Messenger worker must consume this transport in the deployed environment.
+The corresponding Messenger worker must consume `async-user-email-change` in the deployed environment.
 
 ### Design Principles
 
 * Keep the current email address unchanged until confirmation.
+* Require the current password to request an email change.
 * Send the confirmation email to the pending address.
-* Store only the token hash in the database.
+* Notify the current email address when a change is requested.
+* Preserve the original email address in the security notification message.
+* Store only the hash of the confirmation token in the database.
 * Use signed URLs with an expiration.
 * Validate that the confirmation request still matches the latest pending request.
+* Recheck email availability when processing the confirmation.
 * Perform the final email update atomically.
 * Clear all pending request data after successful confirmation.
-* Keep email delivery asynchronous through Messenger.
+* Keep email delivery asynchronous through Messenger where appropriate.
 * Keep notification delivery inside the existing notification and subscriber architecture.
 
 ---
@@ -2043,6 +2101,7 @@ Password reset is handled by **symfonycasts/reset-password-bundle**.
 
 ```yaml
 # config/packages/reset_password.yaml
+
 symfonycasts_reset_password:
     request_password_repository: App\Repository\ResetPasswordRequestRepository
     lifetime: 1800 # 30 minutes
@@ -2102,6 +2161,7 @@ Example:
     minMessage: 'Le titre doit être supérieur à {{ limit }} caractères.',
     groups: ['Extra']
 )]
+
 #[BanWord(groups: ['Extra'])]
 private string $title;
 ```
@@ -2119,17 +2179,13 @@ Tests are written with **PHPUnit**.
 ```php
 trait FixturesTrait
 {
-    private function createCategory(
-        EntityManagerInterface $em,
-        string $name = 'Apéritif'
-    ): Category {
+    private function createCategory(EntityManagerInterface $em, string $name = 'Apéritif'): Category 
+    {
         // ...
     }
 
-    private function createRecipe(
-        EntityManagerInterface $em,
-        string $title = 'Recette'
-    ): Recipe {
+    private function createRecipe(EntityManagerInterface $em, string $title = 'Recette'): Recipe 
+    {
         // ...
     }
 }
@@ -2142,6 +2198,14 @@ CSRF is kept enabled in tests because:
 * Tests reflect real-world production conditions.
 * CSRF token handling is verified.
 * Retrieving the token from HTML mirrors actual user behavior.
+
+### Email Change Workflow
+
+The email change workflow is covered by unit tests for the processor and message handlers.
+
+Repository tests use a real database to verify the conditional email update.
+
+A functional test of the confirmation controller using the real `VerifyEmailHelper` remains to be implemented.
 
 ### Test Isolation
 
@@ -2156,7 +2220,6 @@ The project uses `dama/doctrine-test-bundle` to wrap each test in a transaction 
 private function decodeResponse(KernelBrowser $client): array
 {
     $content = $client->getResponse()->getContent();
-
     assert(is_string($content));
 
     /** @var array<string, mixed> $response */
@@ -2257,6 +2320,7 @@ A 5-second leeway is applied during enrollment to tolerate clock drift at TOTP w
 
 ```yaml
 # config/packages/scheb_2fa.yaml
+
 scheb_two_factor:
     security_tokens:
         - Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken
@@ -2285,6 +2349,7 @@ The 2FA form route must be declared first in `access_control`:
 
 ```yaml
 access_control:
+
     - { path: ^/2fa, roles: IS_AUTHENTICATED_2FA_IN_PROGRESS }
     # ... other rules
 ```
@@ -2366,76 +2431,42 @@ class LoginSuccessEventListener
 * `security/2fa_setup.html.twig` — QR code display and first code validation
 * `security/2fa_form.html.twig` — 6-digit code entry on each login
 
-
 ## 🔍 Database Debugging: Searching Users by UUID in phpMyAdmin & Worker Context
 
 ### The Context
-In this project, we use Symfony's native UUID component (`Symfony\Component\Uid\Uuid`). For performance and index optimization, Doctrine stores these UUIDs in the MySQL database as a **16-byte binary string** (`BINARY(16)`).
 
-When browsing the database via **phpMyAdmin**, you will see the IDs displayed as lowercase hexadecimal values prefixed with `0x` (e.g., `0x01a19cb6dd2479f3abe3de5dafd6eecf`).
+The application uses Symfony's UUID component (`Symfony\Component\Uid\Uuid`). Doctrine stores UUID identifiers in MySQL as their raw 16-byte binary representation (`BINARY(16)`).
 
----
+The value displayed by phpMyAdmin may appear as hexadecimal bytes, often prefixed with `0x`. This is a display representation of the stored binary value, not a textual UUID stored in the column.
 
-### ⚙️ How Symfony & Workers Handle UUIDs Internally
+### Querying a User by UUID
 
-When an asynchronous background task (like a Messenger Worker) processes a message containing an UUID, Doctrine acts as an automatic translator between the binary storage and PHP objects.
-
-#### 1. Serialization & Transmission
-When dispatching a message (e.g., `UserResetPasswordMessage`), Symfony's Messenger serializes the object. The `Symfony\Component\Uid\UuidV7` object contains built-in representations such as **Base58** (`1Cgg9vcjyYzEBQTy4AS596`) or **Base32** (`01M6GX2DPRFDYANY4R4HD02W5X`). 
-The worker receives this standard string/object representation inside the background queue.
-
-#### 2. The Doctrine Mapping Translation
-When the worker calls a repository method like `$userRepository->find($userId)`, Doctrine leverages the `#[ORM\Column(type: UuidType::NAME)]` attribute declaration:
-1. **Input Detection:** It intercepts the `UuidV7` object provided in PHP.
-2. **Binary Conversion:** It strips the standard dashes (`-`) and converts the text identifier into its pure binary equivalent.
-3. **Automated Querying:** Doctrine automatically wraps the search using native hex-decoding under the hood:
-   ```sql
-   SELECT * FROM `user` WHERE `id` = x'01a19cb6dd2479f3abe3de5dafd6eecf';
-   ```
-This matching pattern explains why the worker finds records flawlessly while human developers encounter pitfalls during manual raw SQL lookups.
-
----
-
-### ❌ The Manual Query Problem
-If you try to run a raw SQL query inside phpMyAdmin using a naive comparison like `WHERE id = '01a19cb6dd2479f3...'`, **it will return 0 results**. 
-
-This failure occurs because:
-1. MySQL's `HEX()` function always generates **uppercase** strings natively.
-2. Depending on the database collation (e.g., `utf8mb4_bin` or `binary`), MySQL strictly enforces case sensitivity during binary-to-text evaluations in the SQL editor.
-3. Your raw input text is lowercase, but the underlying stored data evaluated by MySQL expects uppercase matches.
-
----
-
-### The Solution (How to Query in phpMyAdmin)
-
-To look up a user manually in phpMyAdmin using their hexadecimal ID without manually rewriting it in uppercase, you must use the `HEX()` function combined with `UPPER()`. 
-
-Go to the **SQL** tab in phpMyAdmin and run the following query:
+For a manual SQL lookup, convert the 32-character hexadecimal representation to its binary value with MySQL's `UNHEX()` function:
 
 ```sql
-SELECT * FROM `user` 
-WHERE HEX(`id`) = UPPER('01a19cb6dd2479f3abe3de5dafd6eecf');
+SELECT *
+FROM `user`
+WHERE `id` = UNHEX('01a19cb6dd2479f3abe3de5dafd6eecf');
 ```
 
-> **Note:** Remember to **remove the `0x` prefix** from your string when pasting it inside the `UPPER('...')` function.
+Use the 32 hexadecimal characters without the `0x` prefix.
 
-### Example for Table Joins
-If you need to perform manual debugging or write raw SQL joins on binary UUID columns, apply the exact same logic to your filters:
+The same approach applies when filtering a joined query:
 
 ```sql
-SELECT u.email, o.amount 
+SELECT u.email, i.first_name, i.last_name
 FROM `user` u
-INNER JOIN `orders` o ON u.`id` = o.`user_id`
-WHERE HEX(u.`id`) = UPPER('01a19cb6dd2479f3abe3de5dafd6eecf');
+INNER JOIN `identity` i ON i.`consumer_id` = u.`id`
+WHERE u.`id` = UNHEX('01a19cb6dd2479f3abe3de5dafd6eecf');
 ```
 
-The following SQL query can be used in phpMyAdmin to inspect consumers with their associated identity information.
+### Inspecting Consumer Records
 
-UUID values are converted from their binary representation to a human-readable format.
+`HEX()` can be used to display the stored binary identifier as hexadecimal text. The following query retrieves consumers with their identity information:
 
 ```sql
 SELECT
-    BIN_TO_UUID(u.id) AS consumer_id,
+    LOWER(HEX(u.id)) AS consumer_id_hex,
     u.email,
     i.gender,
     i.first_name,
@@ -2445,14 +2476,17 @@ SELECT
     u.is_active,
     u.created_at
 FROM user u
-INNER JOIN identity i
-    ON i.consumer_id = u.id
+INNER JOIN identity i ON i.consumer_id = u.id
 WHERE u.discriminator = 'consumer';
+```
 
+To inspect one consumer together with their address:
+
+```sql
 SELECT *
 FROM user u
 INNER JOIN identity i ON i.consumer_id = u.id
 INNER JOIN address a ON a.consumer_id = u.id
 WHERE u.discriminator = 'consumer'
-AND HEX(u.`id`) = UPPER('01a1d54d35e17cd2935005d3d526d3ed');
+  AND u.id = UNHEX('01a1d54d35e17cd2935005d3d526d3ed');
 ```

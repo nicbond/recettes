@@ -7,12 +7,15 @@ namespace App\Tests\EventSubscriber;
 use App\Entity\User\User;
 use App\Event\UserEmailChangeRequestEvent;
 use App\EventSubscriber\MailingSubscriber;
+use App\Message\User\UserEmailChangeNotificationMessage;
 use App\Notification\EmailNotification;
 use App\Notification\NotificationFactory;
 use App\Notification\SmsNotification;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\Mailer\MailerInterface;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 final class MailingSubscriberTest extends TestCase
 {
@@ -31,7 +34,7 @@ final class MailingSubscriberTest extends TestCase
         );
     }
 
-    public function testSendsEmailToNewEmailAddress(): void
+    public function testSendsConfirmationEmailAndDispatchesSecurityNotification(): void
     {
         $currentEmail = 'current-address@example.com';
         $newEmail = 'new-address@example.com';
@@ -44,60 +47,88 @@ final class MailingSubscriberTest extends TestCase
         $event->setSignatureUrl($signedUrl);
 
         $mailer = $this->createMock(MailerInterface::class);
-
-        $sentEmail = null;
+        $sentEmails = [];
 
         $mailer
             ->expects(self::once())
             ->method('send')
             ->willReturnCallback(
-                static function (mixed $message) use (&$sentEmail): void {
+                static function (mixed $message) use (&$sentEmails): void {
                     if ($message instanceof TemplatedEmail) {
-                        $sentEmail = $message;
+                        $sentEmails[] = $message;
                     }
                 }
             );
 
-        $emailNotification = new EmailNotification($mailer);
+        $messageBus = $this->createMock(MessageBusInterface::class);
+        $dispatchedMessages = [];
+
+        $messageBus
+            ->expects(self::once())
+            ->method('dispatch')
+            ->willReturnCallback(
+                static function (object $message) use (&$dispatchedMessages): Envelope {
+                    $dispatchedMessages[] = $message;
+
+                    return new Envelope($message);
+                }
+            );
 
         $notificationFactory = new NotificationFactory(
-            email: $emailNotification,
+            email: new EmailNotification($mailer),
             sms: $this->createStub(SmsNotification::class),
         );
 
-        $subscriber = new MailingSubscriber($notificationFactory);
+        $subscriber = new MailingSubscriber($notificationFactory, $messageBus);
 
         $subscriber->onUserEmailChangeRequestEvent($event);
 
-        self::assertInstanceOf(TemplatedEmail::class, $sentEmail);
+        // Only the confirmation email is sent synchronously.
+        self::assertCount(1, $sentEmails);
 
-        $recipients = $sentEmail->getTo();
+        $confirmationEmail = $sentEmails[0];
+        $confirmationRecipients = $confirmationEmail->getTo();
 
-        self::assertCount(1, $recipients);
-        self::assertSame($newEmail, $recipients[0]->getAddress());
+        self::assertCount(1, $confirmationRecipients);
+        self::assertSame($newEmail, $confirmationRecipients[0]->getAddress());
 
         self::assertSame(
             'Confirmation de votre changement d’adresse e-mail',
-            $sentEmail->getSubject(),
+            $confirmationEmail->getSubject(),
         );
 
         self::assertSame(
             'emails/user/user_email_change_confirmation.html.twig',
-            $sentEmail->getHtmlTemplate(),
+            $confirmationEmail->getHtmlTemplate(),
         );
 
-        self::assertSame(
+        self::assertEquals(
             [
-                'user' => $user,
                 'signedUrl' => $signedUrl,
+                'newEmailAddress' => $newEmail,
+                'user' => $user,
             ],
-            $sentEmail->getContext(),
+            $confirmationEmail->getContext(),
         );
+
+        // Security notification is dispatched asynchronously.
+        self::assertCount(1, $dispatchedMessages);
+
+        $notificationMessage = $dispatchedMessages[0];
+
+        self::assertInstanceOf(
+            UserEmailChangeNotificationMessage::class,
+            $notificationMessage,
+        );
+
+        self::assertSame((string) $user->getId(), $notificationMessage->userId);
+        self::assertSame($currentEmail, $notificationMessage->currentEmail);
+        self::assertSame($newEmail, $notificationMessage->newEmail);
 
         self::assertSame(
             $currentEmail,
             $user->getEmail(),
-            'Sending the confirmation email must not modify the current email address.',
+            'Dispatching the notification must not modify the current email address.',
         );
     }
 }
